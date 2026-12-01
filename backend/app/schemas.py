@@ -72,6 +72,10 @@ class MessageResponse(BaseModel):
     message: str = Field(examples=["Logout successful"])
 
 
+class RenewKeyRequest(StrictModel):
+    password: SecretStr = Field(min_length=1, max_length=128)
+
+
 class RegistrationResponse(MessageResponse):
     model_config = ConfigDict(
         json_schema_extra={

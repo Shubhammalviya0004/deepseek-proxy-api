@@ -5,6 +5,7 @@ import javascript from "react-syntax-highlighter/dist/esm/languages/prism/javasc
 import python from "react-syntax-highlighter/dist/esm/languages/prism/python";
 import bash from "react-syntax-highlighter/dist/esm/languages/prism/bash";
 import json from "react-syntax-highlighter/dist/esm/languages/prism/json";
+import powershell from "react-syntax-highlighter/dist/esm/languages/prism/powershell";
 import { vscDarkPlus } from "react-syntax-highlighter/dist/esm/styles/prism";
 import { copyText } from "../services/api";
 
@@ -13,6 +14,7 @@ for (const [name, language] of Object.entries({
   python,
   bash,
   json,
+  powershell,
 }))
   SyntaxHighlighter.registerLanguage(name, language);
 

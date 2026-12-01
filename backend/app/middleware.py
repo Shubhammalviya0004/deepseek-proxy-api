@@ -10,6 +10,8 @@ from fastapi.responses import JSONResponse
 from app.core.exceptions import ProxyError, invalid_key
 from app.repositories.usage import begin_request, finish_request
 from app.services.auth_service import authenticate
+from app.services.usage_observer import usage_status
+from app.services.alerts import observe_request_alerts, record_alert
 
 logger = logging.getLogger("proxy")
 CHAT_PATH = "/api/v1/chat/completions"
@@ -150,17 +152,29 @@ class RequestMiddleware:
                     duration_ms=round((time.monotonic() - start) * 1000),
                     is_streaming=state.get("is_streaming", False),
                     completion_status=completion,
+                    requested_model=state.get("requested_model"),
+                    **state.get("usage_metadata", {}),
+                    usage_status=usage_status(state.get("usage_metadata", {}), state.get("usage_completed", False)),
                 )
                 with anyio.CancelScope(shield=True):
                     try:
-                        await finish_request(
-                            application.state.sessions, state["request_id"], **fields
+                        heartbeat = state.get("reservation_heartbeat")
+                        if heartbeat:
+                            heartbeat.cancel()
+                            await asyncio.gather(heartbeat, return_exceptions=True)
+                        usage_unavailable = await finish_request(
+                            application.state.sessions, state["request_id"], reservation_owner=state.get("reservation_owner"), **fields
                         )
+                        if usage_unavailable:
+                            await record_alert(application.state.sessions, "usage_reconciliation_required", "warning", "Provider usage is incomplete or unavailable; retained reservations may require reconciliation.")
                     except Exception:
                         logger.error(
                             "usage_persistence_failed",
                             extra={"request_id": state["request_id"]},
                         )
+                    if status == 429:
+                        await record_alert(application.state.sessions, "request_rate_or_quota_rejected", "warning", "A chat request exceeded a rate or request quota.")
+                    await observe_request_alerts(application.state.sessions, application.state.settings, state["auth"].user.id, status)
                 logger.info(
                     "chat_request_finished",
                     extra={

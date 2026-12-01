@@ -19,7 +19,7 @@ import { API_BASE, copyText } from "../services/api";
 import CodeBlock from "../components/CodeBlock";
 
 export default function Dashboard() {
-  const { session, request, regenerate } = useAuth();
+  const { session, request, regenerate, renewalEligibility, renew } = useAuth();
   const [profile, setProfile] = useState(null);
   const [error, setError] = useState("");
   const [visible, setVisible] = useState(false);
@@ -29,9 +29,17 @@ export default function Dashboard() {
   const [example, setExample] = useState("curl");
   const [stream, setStream] = useState(false);
   const [refresh, setRefresh] = useState(0);
+  const [eligible, setEligible] = useState(false);
+  const [renewing, setRenewing] = useState(false);
+  const [password, setPassword] = useState("");
+  const [renewalMessage, setRenewalMessage] = useState("");
   useEffect(() => {
     const controller = new AbortController();
     setError("");
+    if (Date.parse(session.expires_at) <= Date.now()) {
+      setProfile(null);
+      return () => controller.abort();
+    }
     request("/api/v1/users/me", { signal: controller.signal })
       .then((r) => r.json())
       .then(setProfile)
@@ -40,6 +48,40 @@ export default function Dashboard() {
       });
     return () => controller.abort();
   }, [request, refresh]);
+  useEffect(() => {
+    let cancelled = false;
+    let timer;
+    setEligible(false);
+    const check = () => {
+      const remaining = Date.parse(session.expires_at) - Date.now();
+      if (remaining > 0) {
+        timer = setTimeout(check, Math.min(remaining + 50, 2147483647));
+      } else {
+        renewalEligibility().then(() => { if (!cancelled) setEligible(true); }).catch(() => {});
+      }
+    };
+    check();
+    return () => { cancelled = true; clearTimeout(timer); };
+  }, [session.auth_key, session.expires_at]);
+  async function reuse(event) {
+    event.preventDefault();
+    setBusy(true);
+    setError("");
+    setRenewalMessage("");
+    try {
+      const result = await renew(password);
+      setProfile((current) => current ? { ...current, key_expires_at: result.expires_at } : current);
+      setEligible(false);
+      setRenewing(false);
+      setPassword("");
+      setRenewalMessage(result.message);
+      setRefresh((n) => n + 1);
+    } catch (e) {
+      setError(e.message);
+    } finally {
+      setBusy(false);
+    }
+  }
   async function rotate() {
     setBusy(true);
     setError("");
@@ -62,7 +104,7 @@ export default function Dashboard() {
       setError(e.message);
     }
   }
-  const expiry = profile ? new Date(profile.key_expires_at) : null;
+  const expiry = new Date(profile?.key_expires_at || session.expires_at);
   const days = expiry
     ? Math.max(0, Math.ceil((expiry - Date.now()) / 86400000))
     : null;
@@ -87,6 +129,7 @@ export default function Dashboard() {
         <Link className="button primary" to="/chat">
           <MessageSquare size={17} /> Open playground
         </Link>
+        <Link className="button secondary" to="/api-documentation">API documentation</Link>
       </div>
       {error && (
         <div className="error-box" role="alert">
@@ -158,7 +201,7 @@ export default function Dashboard() {
             </div>
           </div>
           <span className="badge">
-            <ShieldCheck size={13} /> Authenticated
+            <ShieldCheck size={13} /> {eligible ? "Expired" : "Authenticated"}
           </span>
         </div>
         <div className="key-label">PROXY AUTHENTICATION KEY</div>
@@ -199,7 +242,18 @@ export default function Dashboard() {
           <button className="button secondary" onClick={() => setConfirm(true)}>
             <RefreshCw size={15} /> Regenerate key
           </button>
+          {eligible && !renewing && (
+            <button className="button secondary" onClick={() => setRenewing(true)}>Reuse API Key</button>
+          )}
         </div>
+        {eligible && renewing && (
+          <form onSubmit={reuse}>
+            <label>Confirm your password <input type="password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} required /></label>{" "}
+            <button className="button secondary" type="submit" disabled={busy}>Confirm reuse</button>{" "}
+            <button className="button secondary" type="button" onClick={() => { setRenewing(false); setPassword(""); }}>Cancel</button>
+          </form>
+        )}
+        {renewalMessage && <p role="status">{renewalMessage}</p>}
         <div className="key-note">
           <ShieldCheck size={16} />
           <span>

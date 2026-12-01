@@ -1,7 +1,8 @@
 from fastapi import APIRouter, Depends, Request, Response
 
 from app import schemas
-from app.dependencies import Auth, auth_limit
+from app.dependencies import Auth, auth_limit, bearer
+from app.core.exceptions import invalid_key
 from app.services import auth_service
 
 router = APIRouter(prefix="/api/v1/auth", tags=["Authentication"])
@@ -13,7 +14,7 @@ router = APIRouter(prefix="/api/v1/auth", tags=["Authentication"])
     response_model=schemas.RegistrationResponse,
     dependencies=[Depends(auth_limit)],
     summary="Register an account",
-    description="Normalize username/email and store an Argon2id hash. No API key is issued until login.",
+    description="Register a pending account. Administrator approval is required before login can issue an API key.",
     responses={
         409: {"model": schemas.ErrorResponse},
         422: {"model": schemas.ErrorResponse},
@@ -22,7 +23,7 @@ router = APIRouter(prefix="/api/v1/auth", tags=["Authentication"])
 )
 async def register(data: schemas.Register, request: Request):
     user = await auth_service.register(request.app, data)
-    return {"message": "Registration successful", "user": user}
+    return {"message": "Your registration is successful. Please wait for administrator approval.", "user": user}
 
 
 @router.post(
@@ -30,15 +31,34 @@ async def register(data: schemas.Register, request: Request):
     response_model=schemas.KeyResponse,
     dependencies=[Depends(auth_limit)],
     summary="Log in and retrieve your proxy key",
-    description="Reuse the active, unexpired key. Issue one on first login or after expiry/revocation. Copy it into Swagger Authorize.",
+    description="Return the current key, including an expired key, or issue the first key. Revoked keys cannot be restored by login.",
     responses={
         401: {"model": schemas.ErrorResponse},
+        403: {"model": schemas.ErrorResponse},
         429: {"model": schemas.ErrorResponse},
     },
 )
 async def login(data: schemas.Login, request: Request, response: Response):
     response.headers["Cache-Control"] = "no-store"
     return await auth_service.login(request.app, data)
+
+
+@router.get("/renew-key", dependencies=[Depends(auth_limit)])
+async def renewal_eligibility(request: Request, response: Response, credentials=Depends(bearer)):
+    if not credentials or credentials.scheme.lower() != "bearer":
+        raise invalid_key()
+    await auth_service.renewal_candidate(request.app, credentials.credentials)
+    response.headers["Cache-Control"] = "no-store"
+    return {"eligible": True}
+
+
+@router.post("/renew-key", dependencies=[Depends(auth_limit)])
+async def renew_key(data: schemas.RenewKeyRequest, request: Request, response: Response, credentials=Depends(bearer)):
+    if not credentials or credentials.scheme.lower() != "bearer":
+        raise invalid_key()
+    result = await auth_service.renew_key(request.app, credentials.credentials, data.password.get_secret_value())
+    response.headers["Cache-Control"] = "no-store"
+    return result
 
 
 @router.post(

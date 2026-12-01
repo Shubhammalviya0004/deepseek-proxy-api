@@ -54,6 +54,63 @@ async function login(user) {
   await screen.findByText("Hello, developer", { exact: false });
 }
 
+it("opens the API guide, switches examples and copies placeholder credentials", async () => {
+  const { user, fetch } = setup();
+  await login(user);
+  const write = vi.fn().mockResolvedValue();
+  Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText: write } });
+  await user.click(screen.getAllByRole("link", { name: /API documentation/i })[0]);
+  expect(screen.getByRole("heading", { name: "API documentation" })).toBeInTheDocument();
+  expect(screen.queryByText(key, { exact: false })).not.toBeInTheDocument();
+  const calls = fetch.mock.calls.length;
+  await user.click(screen.getByRole("button", { name: "Copy endpoint" }));
+  expect(write).toHaveBeenCalledWith("http://localhost:8000/api/v1/chat/completions");
+  await user.click(screen.getAllByRole("tab", { name: "cURL" })[0]);
+  expect(screen.getByRole("tab", { name: "cURL", selected: true })).toBeInTheDocument();
+  await user.click(screen.getAllByRole("button", { name: "Copy code" })[2]);
+  expect(write.mock.calls.at(-1)[0]).toContain("YOUR_API_KEY");
+  expect(write.mock.calls.at(-1)[0]).not.toContain(key);
+  expect(fetch.mock.calls.length).toBe(calls);
+  await user.click(screen.getByRole("link", { name: "Back to Dashboard" }));
+  expect(await screen.findByText("Hello, developer", { exact: false })).toBeInTheDocument();
+});
+
+it("renews an eligible expired key without changing its value", async () => {
+  const expired = { ...session, expires_at: "2020-01-01T00:00:00Z" };
+  const { user, fetch } = setup("/login", {
+    "/api/v1/auth/login": () => json(expired),
+    "/api/v1/users/me": () => json(profile),
+    "/api/v1/auth/renew-key": (options) => options.method === "POST"
+      ? json({ message: "API key renewed successfully", expires_at: "2099-01-01T00:00:00Z" })
+      : json({ eligible: true }),
+  });
+  await login(user);
+  await user.click(await screen.findByRole("button", { name: "Reuse API Key" }));
+  await user.type(screen.getByLabelText("Confirm your password"), "CorrectHorse42!");
+  await user.click(screen.getByRole("button", { name: "Confirm reuse" }));
+  expect(await screen.findByText("API key renewed successfully")).toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Reuse API Key" })).not.toBeInTheDocument();
+  const renewal = fetch.mock.calls.find(([url, options]) => url.endsWith("/renew-key") && options.method === "POST");
+  expect(renewal[1].headers.Authorization).toBe(`Bearer ${key}`);
+  await user.click(screen.getByRole("button", { name: "Show API key" }));
+  expect(screen.getByLabelText("Proxy API key")).toHaveTextContent(key);
+  expect(screen.queryByText("Limits and usage")).not.toBeInTheDocument();
+  expect(screen.queryByText("Available models")).not.toBeInTheDocument();
+  expect(screen.queryByText("Recent requests")).not.toBeInTheDocument();
+});
+
+it("allows signing out when the current key has expired", async () => {
+  const { user } = setup("/login", {
+    "/api/v1/auth/login": () => json({ ...session, expires_at: "2020-01-01T00:00:00Z" }),
+    "/api/v1/auth/renew-key": () => json({ eligible: true }),
+    "/api/v1/auth/logout": () => json({ error: { code: "INVALID_API_KEY", message: "Expired" } }, 401, { "X-Response-Origin": "proxy" }),
+  });
+  await login(user);
+  await screen.findByRole("button", { name: "Reuse API Key" });
+  await user.click(screen.getByRole("button", { name: "Sign out" }));
+  expect(await screen.findByRole("heading", { name: "Welcome back" })).toBeInTheDocument();
+});
+
 it("protects authenticated routes", async () => {
   setup("/dashboard");
   expect(
@@ -79,7 +136,7 @@ it("validates password confirmation, registers and redirects to login", async ()
   expect(
     await screen.findByRole("heading", { name: "Welcome back" }),
   ).toBeInTheDocument();
-  expect(screen.getByRole("status")).toHaveTextContent("Account created");
+  expect(screen.getByRole("status")).toHaveTextContent("Your registration is successful. Please wait for administrator approval.");
 });
 
 it("enforces registration input constraints and toggles password visibility", async () => {

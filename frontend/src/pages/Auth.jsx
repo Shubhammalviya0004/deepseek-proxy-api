@@ -39,7 +39,7 @@ export default function AuthPage({ register = false }) {
             password: values.password,
           },
         });
-        setNotice("Account created. Log in to receive your proxy API key.");
+        setNotice("Your registration is successful. Please wait for administrator approval.");
         navigate("/login");
       } else {
         await login(values.email, values.password);

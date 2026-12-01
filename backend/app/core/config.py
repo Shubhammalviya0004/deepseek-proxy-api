@@ -2,7 +2,7 @@ from pathlib import Path
 from typing import Literal
 from urllib.parse import urlsplit
 
-from pydantic import Field, SecretStr, field_validator
+from pydantic import Field, SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 BACKEND_DIR = Path(__file__).resolve().parents[2]
@@ -29,6 +29,10 @@ class Settings(BaseSettings):
     api_key_encryption_key_file: Path = BACKEND_DIR / "data" / "proxy-key-encryption.key"
     rate_limit_per_minute: int = Field(30, ge=1)
     auth_rate_limit_per_minute: int = Field(10, ge=1)
+    admin_login_failure_alert_threshold: int = Field(5, ge=1, le=10000)
+    operational_alert_threshold: int = Field(5, ge=1, le=10000)
+    request_spike_alert_threshold: int = Field(100, ge=1, le=1000000)
+    quota_alert_percent: int = Field(80, ge=1, le=100)
     deepseek_connect_timeout: float = Field(10, gt=0)
     deepseek_read_timeout: float = Field(120, gt=0)
     deepseek_write_timeout: float = Field(30, gt=0)
@@ -40,7 +44,16 @@ class Settings(BaseSettings):
     max_request_body_bytes: int = Field(1048576, ge=256)
     max_messages_per_request: int = Field(100, ge=1)
     max_concurrent_requests_per_user: int = Field(3, ge=1)
+    reservation_lease_seconds: int = Field(60, ge=15, le=3600)
+    reservation_heartbeat_seconds: int = Field(10, ge=1, le=1200)
+    reservation_recovery_interval_seconds: int = Field(15, ge=1, le=3600)
     log_level: Literal["DEBUG", "INFO", "WARNING", "ERROR"] = "INFO"
+
+    @model_validator(mode="after")
+    def reservation_intervals(self):
+        if self.reservation_heartbeat_seconds * 2 >= self.reservation_lease_seconds:
+            raise ValueError("Reservation heartbeat must be less than half the lease duration")
+        return self
 
     @field_validator("debug", mode="before")
     @classmethod

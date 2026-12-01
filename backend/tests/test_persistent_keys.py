@@ -9,7 +9,7 @@ from sqlalchemy import select, update
 from app.core.config import Settings
 from app.core.key_store import ProxyKeyStore
 from app.models import APIKey, utcnow
-from tests.conftest import PASSWORD, account, authorization
+from tests.conftest import PASSWORD, account, approve_registered, authorization
 
 LOGIN = {"email": "developer@example.com", "password": PASSWORD}
 
@@ -33,9 +33,9 @@ async def test_repeated_logout_and_login_keep_key_and_expiry(app_factory):
 
 async def test_simultaneous_first_logins_return_same_key(app_factory):
     async with app_factory() as (app, client, _):
-        assert (
-            await client.post("/api/v1/auth/register", json={"username": "developer", **LOGIN})
-        ).status_code == 201
+        registration = await client.post("/api/v1/auth/register", json={"username": "developer", **LOGIN})
+        assert registration.status_code == 201
+        await approve_registered(client, registration.json()["user"]["id"])
         responses = await asyncio.gather(*[client.post("/api/v1/auth/login", json=LOGIN) for _ in range(4)])
         assert all(r.status_code == 200 for r in responses)
         assert len({r.json()["auth_key"] for r in responses}) == 1
@@ -44,7 +44,7 @@ async def test_simultaneous_first_logins_return_same_key(app_factory):
 
 
 @pytest.mark.parametrize("kind", ["expired", "revoked", "legacy"])
-async def test_unusable_or_unrecoverable_key_is_replaced_once(app_factory, kind):
+async def test_expired_is_retrieved_but_revoked_or_unrecoverable_is_not_replaced(app_factory, kind):
     async with app_factory() as (app, client, _):
         initial = await account(client)
         fields = {
@@ -55,14 +55,16 @@ async def test_unusable_or_unrecoverable_key_is_replaced_once(app_factory, kind)
         async with app.state.sessions.begin() as session:
             await session.execute(update(APIKey).values(**fields))
         result = await client.post("/api/v1/auth/login", json=LOGIN)
-        assert result.status_code == 200
-        new_key = result.json()["auth_key"]
-        assert new_key != initial["auth_key"]
-        assert (
-            await client.get("/api/v1/users/me", headers=authorization(initial["auth_key"]))
-        ).status_code == 401
+        if kind == "expired":
+            assert result.status_code == 200
+            assert result.json()["auth_key"] == initial["auth_key"]
+            assert (await client.get("/api/v1/users/me", headers=authorization(initial["auth_key"]))).status_code == 401
+        else:
+            assert result.status_code == (403 if kind == "revoked" else 409)
         repeated = await client.post("/api/v1/auth/login", json=LOGIN)
-        assert repeated.json()["auth_key"] == new_key
+        assert repeated.status_code == result.status_code
+        async with app.state.sessions() as session:
+            assert len((await session.scalars(select(APIKey))).all()) == 1
 
 
 async def test_key_survives_backend_restart(app_factory, tmp_path):

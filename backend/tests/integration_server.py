@@ -36,6 +36,8 @@ if __name__ == "__main__":
             async with original_lifespan(application):
                 async with application.state.engine.begin() as connection:
                     await connection.run_sync(Base.metadata.create_all)
+                    from sqlalchemy import text
+                    await connection.execute(text("INSERT INTO quota_lock (id, revision) SELECT 1, 0 WHERE NOT EXISTS (SELECT 1 FROM quota_lock WHERE id = 1)"))
                 yield
 
         app.router.lifespan_context = lifespan

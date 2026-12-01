@@ -1,5 +1,11 @@
 # DeepSeek Proxy Console
 
+> **Current development status:** New user registrations require an administrator's approval before login can issue a proxy key. The admin panel implementation is incomplete and must not be deployed as production-ready. See [ADMIN_PANEL_IMPLEMENTATION_REPORT.md](ADMIN_PANEL_IMPLEMENTATION_REPORT.md) for current setup, verification and limitations; instructions below that assume immediate login after registration are outdated until approval is granted.
+
+> Request usage can now be captured when the provider supplies it; missing historical or streaming usage remains unavailable. Admins can enter future-effective pricing, review limited token/cost totals and set model access policies. Token and spending quotas are not implemented.
+
+> Development-stage request, token and estimated spending reservations are available. Lease recovery has important limitations; see the implementation report before testing.
+
 A locally runnable FastAPI + React application that gives registered users controlled DeepSeek API access without exposing the company's upstream credential. Users receive expiring opaque proxy keys, use them in the web console or external applications, and retain usage history through key rotation.
 
 The backend forwards original DeepSeek response bodies/statuses and SSE events. It never stores prompts or answers. The frontend provides registration, login, a developer dashboard, dynamic curl/Python examples and a contextual chat playground with Stop Generation.
@@ -389,3 +395,15 @@ Follow [DEMO_GUIDE.md](docs/DEMO_GUIDE.md) for registration, normal/streaming ch
 Further documentation: [Architecture](docs/ARCHITECTURE.md), [Database schema](docs/DATABASE_SCHEMA.md), [API reference](docs/API_REFERENCE.md), [Security](docs/SECURITY.md), [Test report](docs/TEST_REPORT.md).
 
 **Deployment status: Out of current scope — deployment will be performed manually by the developer later.** No deployment or remote Git operation was performed.
+# Token and estimated spending controls
+
+After backing up your database, upgrade it with `python -m alembic upgrade head` from `backend` before starting the updated application. Migration `0011` preserves existing records; an old reservation without known usage or an estimate can cause a new token or budget policy to fail closed for the relevant UTC period.
+
+Administrators can configure per-user and global token limits and USD estimated spending limits from **Limits & quotas**. Global spending limits are also caps across all users combined. Configure effective USD input, output, cache-hit and cache-miss prices for each permitted model before enabling a spending limit; requests without complete usable pricing are rejected with `PRICING_UNAVAILABLE`. Limits use provider-reported usage when complete, otherwise an estimated reservation remains charged. The input estimate is four times the UTF-8 byte count of serialized messages plus 2,048 tokens; output reserves the request's enforced `max_tokens`, defaulting to 4,096 only when a token or spending limit is enabled. This is a heuristic, not a proven tokenizer upper bound. Neither these estimates nor the spending cap guarantee an exact provider invoice. Reset boundaries are UTC.
+
+New reservations have a renewable database lease. A worker periodically recovers expired leases, frees their local concurrency slots and records a system audit event; uncertain token and cost reservations remain charged. Reservations created before migration `0013` have no owner/lease and remain fail-closed. An expired owner cannot renew or finalize. Leases are based on worker clocks, which must be synchronized. A paused or partitioned worker can be fenced even while its upstream request is still executing; a lease cannot prove DeepSeek stopped or guarantee provider-side concurrency or billing. Check the implementation report for verification limits.
+## Administrator management
+
+Apply migrations from `backend` with `python -m alembic upgrade head` before using these features. Create the initial administrator using `python -m app.admin_cli create`; the command prompts for credentials. The local administrator login is `/admin/login`, and account management is `/admin/administrators` on the frontend. Administrators can promote an already approved active user, or create a new administrator with a short-lived one-time setup token. The token is displayed once and must be delivered through a trusted channel; the recipient enters it at `/admin/setup` within 30 minutes to choose a password. Only a token hash is stored. These actions require the acting administrator's password and an audit reason.
+
+Promotion revokes the user's proxy keys. Demotion revokes administrator sessions and returns the account to pending approval; old proxy keys are not restored. Deactivation and password reset revoke administrator sessions. Use the trusted local `python -m app.admin_cli reset-password` command for recovery when no other active administrator is available. Do not send setup tokens through application logs or public channels.

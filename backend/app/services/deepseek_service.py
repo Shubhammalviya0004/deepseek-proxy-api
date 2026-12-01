@@ -5,6 +5,7 @@ import anyio
 import httpx
 
 from app.core.exceptions import ProxyError
+from app.services.alerts import record_alert
 
 
 class SecretLeak(Exception):
@@ -92,6 +93,7 @@ async def open_upstream(app, payload: dict) -> httpx.Response:
     settings = app.state.settings
     company_key = settings.deepseek_api_key.get_secret_value()
     if not company_key:
+        await record_alert(app.state.sessions, "deepseek_not_configured", "warning", "DeepSeek credentials are not configured.")
         raise ProxyError(
             503,
             "DEEPSEEK_NOT_CONFIGURED",
@@ -108,7 +110,10 @@ async def open_upstream(app, payload: dict) -> httpx.Response:
         json=payload,
     )
     try:
-        return await app.state.http.send(request, stream=True)
+        response = await app.state.http.send(request, stream=True)
+        if response.status_code == 401:
+            await record_alert(app.state.sessions, "deepseek_auth_failure", "critical", "DeepSeek rejected the configured credentials.")
+        return response
     except httpx.TimeoutException:
         raise ProxyError(
             504, "UPSTREAM_TIMEOUT", "DeepSeek did not respond in time."

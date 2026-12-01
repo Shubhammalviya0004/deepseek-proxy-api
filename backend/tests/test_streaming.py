@@ -159,6 +159,14 @@ async def test_real_socket_progressive_delivery_and_disconnect(app_factory, canc
                 await asyncio.sleep(0.02)
             assert stream.closed
             assert not app.state.limiter.active
+            # Stream closure precedes the middleware's separate DB transaction.
+            # Wait for its persisted final state rather than racing that transaction.
+            for _ in range(100):
+                async with app.state.sessions() as session:
+                    record = await session.scalar(select(RequestLog))
+                    if record.completion_status != "started":
+                        break
+                await asyncio.sleep(0.02)
             async with app.state.sessions() as session:
                 record = await session.scalar(select(RequestLog))
                 assert record.completion_status == (

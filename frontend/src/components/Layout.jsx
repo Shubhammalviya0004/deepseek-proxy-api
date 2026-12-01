@@ -53,6 +53,9 @@ export default function Layout() {
           <NavLink to="/chat">
             <MessageSquare size={19} /> Playground
           </NavLink>
+          <NavLink to="/api-documentation">
+            <BookOpen size={19} /> API documentation
+          </NavLink>
           <a href={`${API_BASE}/docs`} target="_blank" rel="noreferrer">
             <BookOpen size={19} /> API reference
           </a>

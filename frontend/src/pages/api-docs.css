@@ -1,0 +1,29 @@
+.api-docs { max-width: 1500px; margin: auto; font-size: 15px; line-height: 1.65; }
+.docs-heading { display: flex; justify-content: space-between; align-items: flex-start; gap: 20px; margin-bottom: 30px; }
+.docs-heading h1 { font-size: 29px; margin: 8px 0; }
+.docs-heading p { font-size: 16px; }
+.docs-heading .button { white-space: nowrap; font-size: 15px; }
+.docs-layout { display: grid; grid-template-columns: 200px minmax(0, 1fr); gap: 36px; align-items: start; }
+.docs-nav { position: sticky; top: 24px; display: flex; flex-direction: column; gap: 9px; font-size: 14px; }
+.docs-nav strong { margin-bottom: 6px; }
+.docs-content { min-width: 0; max-width: 960px; }
+.docs-content section { padding: 0 0 30px; margin-bottom: 30px; border-bottom: 1px solid var(--line); scroll-margin-top: 20px; }
+.docs-content h2 { font-size: 22px; margin-bottom: 12px; }
+.docs-content h3 { font-size: 17px; margin: 22px 0 10px; }
+.docs-content p, .docs-content li { font-size: 15px; line-height: 1.75; }
+.docs-content p { margin: 10px 0 16px; }
+.docs-content code { overflow-wrap: anywhere; }
+.docs-copy { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; padding: 12px; margin: 10px 0; background: #f1f5fd; border: 1px solid #dfe7f5; border-radius: 8px; }
+.docs-copy code { flex: 1 1 200px; }
+.docs-copy .button { font-size: 15px; }
+.docs-copy [role=status] { font-size: 14px; }
+.docs-table { overflow-x: auto; margin: 16px 0; }
+.docs-table table { width: 100%; min-width: 580px; border-collapse: collapse; text-align: left; font-size: 14px; }
+.docs-table th, .docs-table td { padding: 11px 12px; border: 1px solid #dfe5f0; vertical-align: top; }
+.docs-table th { background: #f3f6fc; }
+.docs-tabs { display: flex; flex-wrap: wrap; gap: 5px; margin: 16px 0 8px; }
+.docs-tabs button { border: 1px solid #dfe5f0; border-radius: 6px; background: white; padding: 8px 12px; font-size: 15px; }
+.docs-tabs button[aria-selected=true] { background: #eaf0ff; color: #3454bd; border-color: #aebff1; }
+.api-docs .code-toolbar, .api-docs .code-toolbar button { font-size: 14px; }
+@media (max-width: 800px) { .docs-layout { display: block; } .docs-nav { position: static; display: flex; flex-direction: row; flex-wrap: wrap; margin-bottom: 30px; gap: 10px 16px; } .docs-nav strong { width: 100%; } }
+@media (max-width: 480px) { .docs-heading { display: block; } .docs-heading .button { margin-top: 12px; } .docs-heading h1 { font-size: 28px; } }

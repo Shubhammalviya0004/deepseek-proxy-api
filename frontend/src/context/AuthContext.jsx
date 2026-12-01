@@ -28,10 +28,23 @@ export function AuthProvider({ children }) {
       apiRequest(path, {
         ...options,
         key: session?.auth_key,
-        onAuthFailure: invalidate,
+        onAuthFailure: () => {
+          if (!session?.expires_at || Date.parse(session.expires_at) > Date.now()) invalidate();
+        },
       }),
-    [session?.auth_key, invalidate],
+    [session?.auth_key, session?.expires_at, invalidate],
   );
+  const renewalEligibility = () => apiRequest("/api/v1/auth/renew-key", {
+    key: session?.auth_key,
+  });
+  const renew = async (password) => {
+    const response = await apiRequest("/api/v1/auth/renew-key", {
+      method: "POST", key: session?.auth_key, body: { password },
+    });
+    const data = await response.json();
+    setSession((current) => ({ ...current, expires_at: data.expires_at }));
+    return data;
+  };
   const regenerate = async () => {
     const response = await request("/api/v1/auth/regenerate-key", {
       method: "POST",
@@ -41,10 +54,13 @@ export function AuthProvider({ children }) {
     return data;
   };
   const logout = async () => {
-    await request("/api/v1/auth/logout", { method: "POST" });
-    setSession(null);
-    setMessages([]);
-    setNotice("");
+    try {
+      await request("/api/v1/auth/logout", { method: "POST" });
+    } finally {
+      setSession(null);
+      setMessages([]);
+      setNotice("");
+    }
   };
   return (
     <AuthContext.Provider
@@ -54,6 +70,8 @@ export function AuthProvider({ children }) {
         logout,
         request,
         regenerate,
+        renewalEligibility,
+        renew,
         invalidate,
         messages,
         setMessages,
